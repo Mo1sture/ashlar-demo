@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ashlar — Cut apart. Runs the same.</title>
+<meta name="description" content="Ashlar is a binary protector for Linux ELF (x86-64 + AArch64) that chunks a program's code into randomly sized pieces, re-places them, and re-points the references around them — identical behavior, far harder to reverse-engineer.">
+<meta property="og:title" content="Ashlar — Cut apart. Runs the same.">
+<meta property="og:description" content="Binary code chunking for x86-64 and aarch64 — identical behavior, scrambled layout, byte-identical output for a given seed.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0f0d0a; --panel:#191510; --panel2:#211b13; --line:#33291c; --line2:#4a3b26;
+  --ink:#ede4d3; --muted:#a2957e; --faint:#6f6451;
+  --ochre:#e3a455; --clay:#c97e3f; --cool:#7fa6d4; --moss:#93b573; --sand:#cbb287;
+  --sans:'Space Grotesk','Segoe UI',system-ui,sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,'SF Mono',Consolas,monospace;
+  --r:10px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.05;z-index:0;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E")}
+.wrap{max-width:1120px;margin:0 auto;padding:0 22px;position:relative;z-index:1}
+a{color:var(--ochre);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2,h3{line-height:1.15;margin:0}
+.mono{font-family:var(--mono)}
+.kicker{font-family:var(--mono);font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--clay);margin-bottom:10px}
+section{padding:72px 0 8px}
+.sec-head{display:flex;align-items:baseline;gap:16px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:26px}
+.sec-head h2{font-size:30px;font-weight:700;letter-spacing:-.01em}
+.sec-head .n{font-family:var(--mono);color:var(--faint);font-size:13px}
+.lede{color:var(--muted);max-width:64ch;margin:0 0 26px}
+.reveal{opacity:0;transform:translateY(14px);transition:opacity .55s ease,transform .55s ease}
+.reveal.in{opacity:1;transform:none}
+
+/* nav */
+nav{position:sticky;top:0;z-index:50;background:rgba(15,13,10,.92);border-bottom:1px solid var(--line);backdrop-filter:saturate(1.2) blur(6px)}
+nav .wrap{display:flex;align-items:center;gap:22px;height:56px}
+.brand{font-weight:700;font-size:17px;letter-spacing:.02em;color:var(--ink);display:flex;align-items:center;gap:9px}
+.brand svg{display:block}
+.navlinks{display:flex;gap:18px;margin-left:auto;font-size:13.5px}
+.navlinks a{color:var(--muted)}
+.navlinks a:hover,.navlinks a.active{color:var(--ochre);text-decoration:none}
+@media(max-width:760px){.navlinks{display:none}}
+
+/* hero */
+.hero{padding:64px 0 40px}
+.hero .wrap{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;align-items:center}
+@media(max-width:900px){.hero .wrap{grid-template-columns:1fr}}
+.tagline{font-size:clamp(38px,5.4vw,58px);font-weight:700;letter-spacing:-.02em;margin:6px 0 18px}
+.tagline .cut{color:var(--ochre)}
+.oneliner{color:var(--muted);font-size:16.5px;max-width:56ch;margin:0 0 22px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:26px}
+.chip{font-family:var(--mono);font-size:12px;color:var(--sand);border:1px solid var(--line2);background:var(--panel);border-radius:999px;padding:5px 12px}
+.cmdline{font-family:var(--mono);font-size:13px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 16px;color:var(--ink);display:flex;gap:10px;align-items:center;overflow-x:auto}
+.cmdline .dollar{color:var(--clay)}
+.cmdline .flag{color:var(--ochre)}
+.wallbox{position:relative}
+.wallbox svg{width:100%;height:auto;display:block}
+.wallcap{font-family:var(--mono);font-size:11.5px;color:var(--faint);text-align:center;margin-top:10px}
+@keyframes shimmer{0%{opacity:.82}100%{opacity:1}}
+.shimmer{animation:shimmer 6.5s ease-in-out infinite alternate}
+
+/* playground */
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;margin-bottom:18px}
+.ctl{display:flex;flex-direction:column;gap:6px}
+.ctl label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.ctl input[type=number]{width:96px}
+.ctl input[type=range]{width:130px;accent-color:var(--clay)}
+input,select{background:var(--panel2);border:1px solid var(--line2);color:var(--ink);border-radius:6px;padding:7px 10px;font-family:var(--mono);font-size:13px}
+input:focus,select:focus{outline:2px solid var(--clay);outline-offset:1px}
+.toggle{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer;user-select:none}
+.toggle input{accent-color:var(--clay);width:16px;height:16px}
+button{background:var(--clay);border:1px solid var(--clay);color:#1c120a;font-weight:700;font-family:var(--sans);font-size:13.5px;border-radius:8px;padding:9px 16px;cursor:pointer;transition:filter .15s ease,transform .1s ease}
+button:hover{filter:brightness(1.1)}
+button:active{transform:translateY(1px)}
+button.ghost{background:transparent;color:var(--ochre);border-color:var(--line2)}
+.canvas{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:26px 20px 18px;overflow-x:auto}
+.canvas-inner{position:relative;min-width:760px}
+#wall{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;min-height:120px}
+.chunk{border-radius:8px;border:1px solid;padding:0;overflow:hidden;background:var(--panel2);transition:transform .45s cubic-bezier(.22,.8,.3,1),opacity .3s ease;position:relative}
+.chunk .chead{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;padding:4px 9px;display:flex;justify-content:space-between;gap:10px;color:#14100a;font-weight:700}
+.chunk .rows{padding:5px 6px 7px;display:flex;flex-direction:column;gap:3px}
+.instr{font-family:var(--mono);font-size:10.5px;line-height:1.35;background:rgba(15,13,10,.55);border-radius:4px;padding:3px 7px;white-space:nowrap;display:flex;gap:8px;justify-content:space-between}
+.instr .mn{color:var(--ink)}
+.instr .hx{color:var(--faint)}
+.joint{width:8px;align-self:stretch;border-radius:4px;background:linear-gradient(180deg,transparent,var(--line2),transparent);opacity:.7;flex:0 0 8px}
+#arcsvg,#ptsvg{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.datahead{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:26px 0 10px;display:flex;gap:12px;align-items:center}
+.datahead .enc-note{color:var(--cool);text-transform:none;letter-spacing:0}
+#drow{display:flex;flex-wrap:wrap;gap:10px;position:relative}
+.dblock{font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--sand);padding:9px 12px;position:relative;transition:transform .45s cubic-bezier(.22,.8,.3,1)}
+.dblock.enc::after{content:"";position:absolute;inset:0;border-radius:8px;background:repeating-linear-gradient(-45deg,rgba(127,166,212,.16) 0 5px,transparent 5px 10px);pointer-events:none}
+.dblock .dk{position:absolute;top:-8px;right:-6px;font-size:9px;background:var(--cool);color:#10131a;border-radius:999px;padding:1px 7px;font-weight:700;opacity:0;transition:opacity .2s}
+.dblock.enc .dk{opacity:1}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:20px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.stat .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.stat .v{font-family:var(--mono);font-size:19px;font-weight:700;margin-top:3px;color:var(--ink)}
+.stat .v small{font-size:11px;color:var(--muted);font-weight:400}
+.wallid{margin-top:16px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ochre);border-radius:var(--r);padding:13px 16px;font-size:13.5px;color:var(--muted)}
+.wallid .wid{font-family:var(--mono);font-size:17px;font-weight:700;color:var(--ochre);letter-spacing:.04em}
+
+/* how it works */
+.phases{display:flex;flex-wrap:wrap;gap:0;align-items:stretch;margin:8px 0 30px}
+.phase{flex:1 1 150px;background:var(--panel);border:1px solid var(--line);padding:14px 14px 12px;position:relative;margin-right:26px;border-radius:var(--r);min-width:150px}
+.phase:last-child{margin-right:0}
+.phase::after{content:"→";position:absolute;right:-21px;top:50%;transform:translateY(-50%);color:var(--clay);font-size:17px}
+.phase:last-child::after{content:""}
+.phase .pn{font-family:var(--mono);font-size:10.5px;color:var(--clay);letter-spacing:.1em}
+.phase h3{font-size:14.5px;margin:5px 0 6px;font-weight:700}
+.phase p{font-size:12.5px;color:var(--muted);margin:0;line-height:1.5}
+.phase.loop{border-color:var(--line2);background:var(--panel2)}
+.phase.loop .loopnote{font-family:var(--mono);font-size:10.5px;color:var(--cool);margin-top:7px}
+.repoints{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 34px}
+.rp{font-family:var(--mono);font-size:12px;border:1px solid var(--line);background:var(--panel);color:var(--sand);border-radius:6px;padding:6px 11px}
+.notetable{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 10px}
+.notetable th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:7px 10px}
+.notetable td{border-bottom:1px solid var(--line);padding:8px 10px;vertical-align:top}
+.notetable .bit{font-family:var(--mono);color:var(--ochre);font-weight:700;white-space:nowrap}
+.note{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--cool);border-radius:6px;padding:12px 16px;font-size:13.5px;color:var(--muted);margin:14px 0}
+.note b{color:var(--ink)}
+
+/* runs */
+.rungs{display:grid;grid-template-columns:1.25fr .75fr;gap:16px;margin-bottom:16px}
+@media(max-width:860px){.rungs{grid-template-columns:1fr}}
+.runcard{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px}
+.runcard h3{font-size:16px;margin-bottom:4px}
+.runcard .src{font-family:var(--mono);font-size:11px;color:var(--faint);margin-bottom:14px}
+.bignums{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.bignum{border:1px solid var(--line);border-radius:8px;padding:11px 13px;background:var(--panel2)}
+.bignum .k{font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.bignum .v{font-family:var(--mono);font-size:18px;font-weight:700;margin-top:2px}
+.bignum .v .u{font-size:11px;color:var(--muted);font-weight:400}
+.grow{color:var(--moss)}
+.terminal{background:#0b0906;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;margin:14px 0}
+.thead{display:flex;gap:7px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.tdot{width:10px;height:10px;border-radius:50%;background:var(--line2)}
+.tdot.r{background:#c96a4a}.tdot.y{background:#c9a44a}.tdot.g{background:#7ba05b}
+.ttitle{font-family:var(--mono);font-size:11.5px;color:var(--muted);margin-left:8px}
+.terminal pre{margin:0;padding:14px 16px;font-family:var(--mono);font-size:12px;line-height:1.65;color:#c9bda6;overflow-x:auto}
+.terminal pre .o{color:var(--ochre)}
+.terminal pre .g{color:var(--moss)}
+.terminal pre .b{color:var(--cool)}
+.terminal pre .f{color:var(--faint)}
+.sha-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:14px 0}
+.sha{font-family:var(--mono);font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 13px;color:var(--muted)}
+.sha b{color:var(--ink);font-weight:500}
+.sha .same{color:var(--moss);font-weight:700}
+.trust{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.trust .t{font-family:var(--mono);font-size:12px;color:var(--sand);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 14px}
+.trust .t b{color:var(--ochre)}
+
+/* flags */
+.flagtable{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0 26px}
+.flagtable th{font-family:var(--mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);text-align:left;border-bottom:1px solid var(--line);padding:8px 10px}
+.flagtable td{border-bottom:1px solid var(--line);padding:9px 10px;vertical-align:top}
+.flagtable .f{font-family:var(--mono);color:var(--ochre);white-space:nowrap;font-weight:500}
+.flagtable .d{font-family:var(--mono);color:var(--cool);white-space:nowrap}
+.flagtable .desc{color:var(--muted)}
+.flagtable .desc b{color:var(--ink);font-weight:500}
+.fgroup{font-family:var(--mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--clay);margin:22px 0 4px}
+.stub{font-family:var(--mono);font-size:10.5px;color:var(--faint);border:1px solid var(--line2);border-radius:4px;padding:1px 6px;white-space:nowrap}
+
+/* embed */
+.embeds{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:860px){.embeds{grid-template-columns:1fr}}
+.embed{background:#0b0906;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.embed .el{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:9px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.embed pre{margin:0;padding:13px 15px;font-family:var(--mono);font-size:12px;line-height:1.7;color:#c9bda6;overflow-x:auto}
+.embed pre .k{color:var(--cool)}
+.embed pre .s{color:var(--moss)}
+.embed pre .c{color:var(--faint)}
+.embed pre .fn{color:var(--ochre)}
+
+/* footer */
+footer{margin-top:80px;border-top:1px solid var(--line);padding:34px 0 46px}
+footer .wrap{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between;align-items:center;color:var(--faint);font-size:13px}
+footer .mono{font-size:12px}
+.wallquote{color:var(--muted);font-style:italic}
+
+@media (prefers-reduced-motion: reduce){
+  html{scroll-behavior:auto}
+  .reveal{opacity:1;transform:none;transition:none}
+  .chunk,.dblock{transition:none}
+  .shimmer{animation:none}
+}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <span class="brand">
+      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+        <rect x="1" y="2" width="8" height="6" rx="1.2" fill="#e3a455"/>
+        <rect x="11" y="2" width="8" height="6" rx="1.2" fill="#8a6a45"/>
+        <rect x="1" y="10" width="5" height="8" rx="1.2" fill="#8a6a45"/>
+        <rect x="8" y="10" width="11" height="8" rx="1.2" fill="#e3a455"/>
+      </svg>
+      Ashlar
+    </span>
+    <div class="navlinks">
+      <a href="#playground">Playground</a>
+      <a href="#how">How it works</a>
+      <a href="#runs">Real runs</a>
+      <a href="#flags">Options</a>
+      <a href="#embed">Embed</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <div class="kicker">Binary protector · Linux ELF · v1.1.0 · Apache-2.0</div>
+      <h1 class="tagline"><span class="cut">Cut apart.</span><br>Runs the same.</h1>
+      <p class="oneliner">Ashlar chunks a program's code into randomly sized pieces, re-places them in a scrambled order, and re-points every address, branch, and data pointer around them — so the binary behaves identically while its layout becomes far harder to reverse-engineer statically.</p>
+      <div class="chips">
+        <span class="chip">x86-64 + AArch64</span>
+        <span class="chip">seed-deterministic — same seed, byte-identical wall</span>
+        <span class="chip">Capstone disassembly</span>
+        <span class="chip">C ABI + C++ + Python + CMake</span>
+      </div>
+      <div class="cmdline"><span class="dollar">$</span><span>chunker <span class="flag">--seed 42 --shuffle --decoy-chunks --encrypt-data</span> -o app.protected app</span></div>
+    </div>
+    <div class="wallbox">
+      <div id="herowall"></div>
+      <div class="wallcap">finely cut stone, re-fitted around the joints — every deployment a different wall</div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="playground">
+  <div class="sec-head reveal"><span class="n">01</span><h2>Cut. Shuffle. Re-fit.</h2></div>
+  <p class="lede reveal">A live model of the engine: one small function, cut into instruction-count chunks, re-placed by the seed, re-linked with control transfers, with the data lane shuffled and encrypted underneath (both default-on). Every control maps to a real flag — chunk sizes are <em>instruction counts</em>, exactly like the engine.</p>
+
+  <div class="controls reveal">
+    <div class="ctl">
+      <label for="seed">--seed</label>
+      <input type="number" id="seed" value="42" min="0" max="99999">
+    </div>
+    <div class="ctl">
+      <label for="minc">--min-chunk (instr)</label>
+      <input type="range" id="minc" min="3" max="10" value="4">
+    </div>
+    <div class="ctl">
+      <label for="maxc">--max-chunk (instr)</label>
+      <input type="range" id="maxc" min="4" max="12" value="8">
+    </div>
+    <div class="ctl">
+      <label for="transfer">--transfer</label>
+      <select id="transfer">
+        <option value="rand" selected>randomized (mix)</option>
+        <option value="push_ret">push_ret (default)</option>
+        <option value="direct_jmp">direct_jmp</option>
+        <option value="indirect_jmp">indirect_jmp</option>
+      </select>
+    </div>
+    <label class="toggle"><input type="checkbox" id="shuffle" checked> --shuffle</label>
+    <label class="toggle"><input type="checkbox" id="datashuffle" checked> --data-shuffle <span style="color:var(--faint)">(default on)</span></label>
+    <label class="toggle"><input type="checkbox" id="encrypt" checked> --encrypt-data <span style="color:var(--faint)">(default on)</span></label>
+    <button id="newseed">New seed</button>
+    <button id="recut" class="ghost">Re-cut wall</button>
+  </div>
+
+  <div class="canvas reveal">
+    <div class="canvas-inner" id="canvasInner">
+      <svg id="arcsvg"></svg>
+      <div id="wall"></div>
+      <div class="datahead">
+        <span>.data / .rodata lane</span>
+        <span class="enc-note" id="encNote" style="display:none">encrypted in place — table v1 (64B entries), runtime W^X mprotect stub, exact involution</span>
+      </div>
+      <div id="drow"></div>
+      <svg id="ptsvg"></svg>
+    </div>
+  </div>
+
+  <div class="stats reveal">
+    <div class="stat"><div class="k">chunks</div><div class="v" id="stChunks">–</div></div>
+    <div class="stat"><div class="k">avg instr / chunk</div><div class="v" id="stAvg">–</div></div>
+    <div class="stat"><div class="k">transfers</div><div class="v" id="stTransfers">–</div></div>
+    <div class="stat"><div class="k">total displacement</div><div class="v" id="stDisp">–</div></div>
+    <div class="stat"><div class="k">est. .text growth</div><div class="v grow" id="stGrow">–</div></div>
+  </div>
+
+  <div class="wallid reveal">
+    <span>wall id</span>
+    <span class="wid" id="wallId">–</span>
+    <span id="wallIdNote">same seed + same options ⇒ same wall — byte-identical output, proven by 132 pinned references across three baseline lanes</span>
+  </div>
+</section>
+
+<section id="how">
+  <div class="sec-head reveal"><span class="n">02</span><h2>How it works</h2></div>
+  <p class="lede reveal">Six phases, fixed order, one engine. The CLI, the C ABI, the C++ wrapper, and the Python binding all flow through the same path — and produce byte-identical output (the embedder identity gate checks exactly that, four ways).</p>
+
+  <div class="phases reveal">
+    <div class="phase"><div class="pn">PHASE 1</div><h3>parse</h3><p>Format adapter reads the ELF (magic-dispatched); the re-chunk gate inspects the marker note.</p></div>
+    <div class="phase"><div class="pn">PHASE 2</div><h3>shuffle_data</h3><p>In-section objects permuted (default-on), map recorded, .text references re-pointed.</p></div>
+    <div class="phase"><div class="pn">PHASE 3</div><h3>analyze_boundaries</h3><p>Safe split points from DWARF / linker map / symbols — or size-based fallback.</p></div>
+    <div class="phase"><div class="pn">PHASE 4</div><h3>chunk</h3><p>Seeded safe-boundary splits into random-length chunks; order reordered under --shuffle.</p></div>
+    <div class="phase loop"><div class="pn">PHASE 5</div><h3>fixpoint_fixups</h3><p>Restore, re-map, re-point until the layout is stable — 10 iterations per run, live-retry safety net.</p><div class="loopnote">↻ loop until stable</div></div>
+    <div class="phase"><div class="pn">PHASE 6</div><h3>transfers + write</h3><p>Chunk-exit transfers spliced in, references rewritten, marker note emitted, bytes written.</p></div>
+  </div>
+
+  <div class="kicker reveal" style="margin-bottom:8px">Every position-dependent reference re-pointed</div>
+  <div class="repoints reveal">
+    <span class="rp">RIP-relative operands</span>
+    <span class="rp">ADRP / ADRP-pair pages (aarch64)</span>
+    <span class="rp">absolute + relative data pointers</span>
+    <span class="rp">32-bit offset tables (ifunc, halfword jump tables)</span>
+    <span class="rp">IRELATIVE / ifunc resolvers</span>
+    <span class="rp">GOT words</span>
+    <span class="rp">NOBITS .bss spans (a64 ET_EXEC)</span>
+  </div>
+
+  <div class="kicker reveal" style="margin-bottom:8px">The marker note — .note.chunker (tool-readable, deliberately non-advertising)</div>
+  <table class="notetable reveal">
+    <tr><th>bit</th><th>meaning</th><th>re-chunk class</th></tr>
+    <tr><td class="bit">0x2</td><td>aarch64 arch marker (mixed-RWE family)</td><td>UNSAFE without --force (absolute transfers)</td></tr>
+    <tr><td class="bit">0x4</td><td>data-shuffle applied</td><td>safe — permutation carries through</td></tr>
+    <tr><td class="bit">0x8</td><td>decoy chunks inserted</td><td>safe — re-applied on re-chunk</td></tr>
+    <tr><td class="bit">0x10</td><td>opaque predicates</td><td>safe — re-applied on re-chunk</td></tr>
+    <tr><td class="bit">0x20</td><td>merged single-RWE layout</td><td>UNSAFE without --force (frozen refusal, exit 3)</td></tr>
+    <tr><td class="bit">0x40</td><td>data encrypted</td><td>safe — carry-decode restores plaintext</td></tr>
+  </table>
+  <div class="note reveal"><b>x86-64 outputs re-chunk safely</b> — relative transfers (E9/C3/FF E0) re-resolve through the fixup path. x86-64 is the one architecture where protecting a protected binary just works; aarch64 and merged layouts refuse without <span class="mono">--force</span>.</div>
+</section>
+
+<section id="runs">
+  <div class="sec-head reveal"><span class="n">03</span><h2>Real runs, real bytes</h2></div>
+  <p class="lede reveal">No synthetic claims — every number below comes from a recorded run of the engine.</p>
+
+  <div class="rungs">
+    <div class="runcard reveal">
+      <h3>x86-64 · med_many · --shuffle --seed 42</h3>
+      <div class="src">recorded 2026-10-25 · whole-.text diff, seed-isolated</div>
+      <div class="bignums">
+        <div class="bignum"><div class="k">.text before → after</div><div class="v">483,961 <span class="u">B</span> → 520,825 <span class="u">B</span> <span class="u grow">(+36,864)</span></div></div>
+        <div class="bignum"><div class="k">code chunks</div><div class="v">4,282 <span class="u">· avg ≈113 B — finer than functions</span></div></div>
+        <div class="bignum"><div class="k">branch fixups rewritten</div><div class="v">25,947 <span class="u">across 3,804 / 4,282 chunks</span></div></div>
+        <div class="bignum"><div class="k">chunks left in place</div><div class="v">0 <span class="u">· max displacement 514,732 B</span></div></div>
+      </div>
+      <div class="note" style="margin-bottom:0">Every original byte is still present — relocated, re-linked, nothing deleted. The entire section is re-assembled from byte 0x0, not patched in place.</div>
+    </div>
+    <div class="runcard reveal">
+      <h3>AArch64 · testbin_bench_large · live</h3>
+      <div class="src">run on this page's host · 2026-12-13 · aarch64 native</div>
+      <div class="bignums" style="grid-template-columns:1fr">
+        <div class="bignum"><div class="k">whole file</div><div class="v">213,928 <span class="u">B</span> → 218,140 <span class="u">B</span> <span class="u grow">(+2.0%)</span></div></div>
+        <div class="bignum"><div class="k">.text (seed 42 / seed 7)</div><div class="v">64 / 59 <span class="u">chunks · 31,760 → 35,856 B (+12.9%)</span></div></div>
+        <div class="bignum"><div class="k">fixups · fixpoint</div><div class="v">24 · <span class="u">stable at iteration 0</span></div></div>
+        <div class="bignum"><div class="k">protect time</div><div class="v">33.9 <span class="u">ms end-to-end (--benchmark)</span></div></div>
+      </div>
+      <div class="note" style="margin-bottom:0">The seed changes the cut itself: seed 42 and seed 7 produce different chunk counts (64 vs 59) — boundaries and order are both seed-keyed.</div>
+    </div>
+  </div>
+
+  <div class="terminal reveal">
+    <div class="thead"><span class="tdot r"></span><span class="tdot y"></span><span class="tdot g"></span><span class="ttitle">chunker --seed 42 --shuffle --benchmark -o app.protected testbin_bench_large — verbatim output</span></div>
+<pre>Input: build/testbin_bench_large
+Architecture: aarch64
+Sections: 28
+data-shuffle: no section changed (nothing to permute)
+Chunking .text section (31760 bytes)...
+<span class="o">Created 64 code chunks</span>
+<span class="o">Shuffled code chunk order (all chunks, seed=42)</span>
+<span class="o">Collected 24 fixups</span>
+Fixpoint iteration 0: chunks=64 section_shift=4096 <span class="g">(stable)</span>
+Section shift: 4096 bytes
+Padded .text with 3844 alignment bytes (shift alignment)
+Assembled 64 chunks into text section (35856 bytes)
+  Patched .init branch at 5a4 from 6b4 to 306c
+Patched 1 external branches
+Writing output...
+<span class="g">Done. Output written to: /tmp/ashlar_s42</span>
+<span class="b">=== Benchmark Results ===</span>
+  Size: 213928 bytes
+  .text size: 31760 bytes
+  Chunks: 64
+  Total time: <span class="o">33.948 ms</span>
+    parsing     : 1.144      ms (3.370%)
+    chunking    : 22.593     ms (66.554%)
+    fixup       : 1.677      ms (4.940%)</pre>
+  </div>
+
+  <div class="kicker reveal" style="margin-bottom:8px">Determinism, in sha256</div>
+  <div class="sha-strip reveal">
+    <div class="sha"><b>seed 42, run 1</b><br>1d78a2f169439868…</div>
+    <div class="sha"><b>seed 42, run 2</b><br><span class="same">1d78a2f169439868… — identical</span></div>
+    <div class="sha"><b>seed 7</b><br>c38ae6e2ad20fed4… — different wall</div>
+    <div class="sha"><b>input (unprotected)</b><br>bd33156240935d01…</div>
+  </div>
+
+  <div class="trust reveal">
+    <span class="t"><b>56</b> ctest gates</span>
+    <span class="t"><b>132</b> pinned byte-identity refs (legacy + ds + merged, 44 each)</span>
+    <span class="t"><b>11</b> popbins executed natively on x86-64 + aarch64 (the anti-masking arch-gate)</span>
+    <span class="t">busybox protect: <b>3.24 s</b> end-to-end, RPi5-class host (median of 3)</span>
+    <span class="t">PE read+write live · byte-identical round-trip</span>
+  </div>
+</section>
+
+<section id="flags">
+  <div class="sec-head reveal"><span class="n">04</span><h2>One capability per flag</h2></div>
+  <p class="lede reveal">Every option reachable from all three layers — CLI, C ABI, C++ wrapper — through the same field. Defaults are pipeline defaults; seed 0 falls back to 42, so an unseeded run is still deterministic.</p>
+
+  <div class="fgroup reveal">Determinism &amp; layout</div>
+  <table class="flagtable reveal">
+    <tr><th>flag</th><th>default</th><th>what it does</th><th>note bit</th></tr>
+    <tr><td class="f">--seed &lt;n&gt;</td><td class="d">0 → 42</td><td class="desc">Keys every RNG source: chunk boundaries, data-shuffle, reorder, transfers. <b>Fully deterministic per seed.</b></td><td class="d">recorded</td></tr>
+    <tr><td class="f">--shuffle</td><td class="d">off</td><td class="desc">Full chunk-order randomization — all chunks move, including the entry chunk.</td><td class="d">—</td></tr>
+    <tr><td class="f">--min-chunk / --max-chunk</td><td class="d">16 / 256</td><td class="desc">Chunk bounds in <b>instruction counts</b> — the same value means the same thing on every architecture.</td><td class="d">—</td></tr>
+    <tr><td class="f">--layout preserved|merged</td><td class="d">preserved</td><td class="desc">Merged = one RWE PT_LOAD covering text..bss with per-source section headers; data sections chunked alongside code(opt-in).</td><td class="d">0x20 merged</td></tr>
+    <tr><td class="f">--force</td><td class="d">off</td><td class="desc">Re-chunk an already-protected binary (aarch64 / merged outputs refuse without it, exit 3).</td><td class="d">—</td></tr>
+    <tr><td class="f">--dwarf / --map &lt;file&gt;</td><td class="d">off</td><td class="desc">Function boundaries from DWARF or linker map; size-based fallback when absent.</td><td class="d">—</td></tr>
+  </table>
+
+  <div class="fgroup reveal">Anti-RE lane</div>
+  <table class="flagtable reveal">
+    <tr><th>flag</th><th>default</th><th>what it does</th><th>note bit</th></tr>
+    <tr><td class="f">--decoy-chunks</td><td class="d">ON</td><td class="desc">K=1..3 seeded dead chunks interleaved at keyed positions — real-size-band, never executed (unreachability is a gated leg). Opt out: --no-decoy-chunks.</td><td class="d">0x8</td></tr>
+    <tr><td class="f">--opaque-predicates</td><td class="d">ON</td><td class="desc">Always-true predicates wrap every chunk-exit transfer; the false path branches to a keyed junk block that never runs. Opt out: --no-opaque-predicates.</td><td class="d">0x10</td></tr>
+    <tr><td class="f">--transfer &lt;s&gt;</td><td class="d">push_ret</td><td class="desc">direct_jmp | indirect_jmp | push_ret | call_ret — chunk-exit transfer strategy; feeds the randomized mix when randomization is on.</td><td class="d">—</td></tr>
+    <tr><td class="f">--indirect-ratio &lt;f&gt;</td><td class="d">0.3</td><td class="desc">Probability of an indirect transfer when randomizing; [0.0, 1.0].</td><td class="d">—</td></tr>
+    <tr><td class="f">--no-random-transfer</td><td class="d">—</td><td class="desc">Fix every chunk exit to --transfer (deterministic per seed) instead of the randomized mix.</td><td class="d">—</td></tr>
+  </table>
+
+  <div class="fgroup reveal">Data lane</div>
+  <table class="flagtable reveal">
+    <tr><th>flag</th><th>default</th><th>what it does</th><th>note bit</th></tr>
+    <tr><td class="f">--data-shuffle</td><td class="d">ON</td><td class="desc">In-section permutation of .data / .data.rel.ro / .rodata objects with .text references re-pointed; size-neutral.</td><td class="d">0x4</td></tr>
+    <tr><td class="f">--no-data-shuffle</td><td class="d">—</td><td class="desc">Opt out to the legacy lane — byte-identity gated by the pinned phase-0 refs.</td><td class="d">—</td></tr>
+    <tr><td class="f">--encrypt-data</td><td class="d">ON</td><td class="desc">Data regions encrypted in place (splitmix64-family keystream, table v1); a self-decrypting stub restores them at runtime under an mprotect W^X window. Composes exactly with data-shuffle. Opt out: --no-encrypt-data.</td><td class="d">0x40</td></tr>
+    <tr><td class="f">--no-data / --no-rodata</td><td class="d">—</td><td class="desc"><span class="stub">STUB</span> declared parity flags — pipeline chunks .text today; the data chunker is unit-tested and pending wiring.</td><td class="d">—</td></tr>
+  </table>
+</section>
+
+<section id="embed">
+  <div class="sec-head reveal"><span class="n">05</span><h2>Embed it anywhere</h2></div>
+  <p class="lede reveal">libchunker.so is the single code path: the CLI is a thin main over the C ABI, the C++ wrapper is a builder over the same struct, Python binds through ctypes, and CMake exposes find_package. All four produce byte-identical output — the embedder identity gate checks it four ways, in both layout modes.</p>
+  <div class="embeds">
+    <div class="embed reveal">
+      <div class="el">CLI</div>
+<pre><span class="c"># protect, then re-protect the output (x86-64: safe by construction)</span>
+chunker <span class="k">--seed 42 --shuffle --decoy-chunks</span> \
+        <span class="k">--opaque-predicates --encrypt-data</span> \
+        <span class="k">-o</span> app.protected app
+<span class="c"># --benchmark prints per-phase timing; bytes unaffected</span></pre>
+    </div>
+    <div class="embed reveal">
+      <div class="el">C — stable ABI</div>
+<pre><span class="k">chunker_options_t</span> opts;
+<span class="fn">chunker_options_init</span>(&amp;opts);   <span class="c">// seeds pipeline defaults</span>
+opts.input_path  = <span class="s">"app"</span>;
+opts.output_path = <span class="s">"app.protected"</span>;  <span class="c">// NULL => "protected_output"</span>
+opts.seed = <span class="s">42</span>;
+opts.shuffle_chunks = <span class="s">1</span>;
+opts.data_shuffle = <span class="s">1</span>;          <span class="c">// default-on</span>
+<span class="k">chunker_status_t</span> st =
+    <span class="fn">chunker_protect</span>(&amp;opts, <span class="c">/*out_report*/</span> NULL);
+<span class="c">// CHUNKER_STATUS_OK = 0; BAD_OPTIONS /</span>
+<span class="c">// RECHUNK_REFUSED validated before running</span></pre>
+    </div>
+    <div class="embed reveal">
+      <div class="el">C++ — builder over the same struct</div>
+<pre><span class="k">chunker::Options</span> o;
+o.<span class="fn">input</span>(<span class="s">"app"</span>).<span class="fn">output</span>(<span class="s">"app.protected"</span>)
+ .<span class="fn">seed</span>(<span class="s">42</span>)
+ .<span class="fn">min_chunk</span>(<span class="s">16</span>).<span class="fn">max_chunk</span>(<span class="s">256</span>)
+ .<span class="fn">data_shuffle</span>(<span class="s">true</span>)
+ .<span class="fn">encrypt_data</span>(<span class="s">true</span>);
+<span class="k">chunker::Status</span> st = <span class="fn">chunker::protect</span>(o);
+<span class="c">// wrapper adds no logic — it only owns memory</span></pre>
+    </div>
+    <div class="embed reveal">
+      <div class="el">Python — ctypes, no build step</div>
+<pre><span class="k">import</span> ctypes
+lib = ctypes.CDLL(<span class="s">"libchunker.so"</span>)
+opts = ChunkerOptions()   <span class="c"># ctypes mirror of chunker_options_t</span>
+lib.<span class="fn">chunker_options_init</span>(ctypes.byref(opts))  <span class="c"># defaults seeded</span>
+opts.seed = <span class="s">42</span>
+opts.shuffle_chunks = <span class="s">1</span>
+st = lib.<span class="fn">chunker_protect</span>(ctypes.byref(opts), <span class="k">None</span>)
+<span class="c"># CHUNKER_STATUS_OK = 0 — same struct, same</span>
+<span class="c"># bytes as CLI + C++ (the embedder identity gate)</span></pre>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <div class="mono">Ashlar v1.1.0 · Apache-2.0 · Linux ELF (x86-64 + AArch64) · PE read+write live · Mach-O stub</div>
+      <div class="wallquote" style="margin-top:6px">"Two protected copies of the same input are different stone walls."</div>
+    </div>
+    <div class="mono">
+      <a href="https://github.com/ashlar-oss/Ashlar">github.com/ashlar-oss/Ashlar</a><br>
+      <span style="color:var(--faint)">page generated 2026-12-13 · all figures from recorded engine runs</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+"use strict";
+var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- palette & PRNG ---------- */
+var PAL = ['#e3a455','#c97e3f','#b08968','#93b573','#7fa6d4','#b58f9e','#cbb287','#9a8f7f'];
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function fnv(str){var h=0x811c9dc5;for(var i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,0x01000193);}return('00000'+(h>>>0).toString(16)).slice(-6);}
+function hexByte(v){return ('0'+v.toString(16)).slice(-2);}
+
+/* ---------- the simulated function (x86-flavored mnemonics) ---------- */
+var MNEM = ['mov eax,1','add edi,esi','sub ecx,eax','xor r8d,r8d','cmp ebx,ebp','test eax,eax','je .L3','jne .L1','push rbx','pop rcx','call sub_4010','ret','nop','lea rdx,[rsp]','imul eax,ecx','shl edi,1','sar esi,2','and r9d,0xf','or eax,edx','mov [rbp-8],eax','movzx eax,cl','inc edx','dec esi','jmp .L2','movss xmm0,[rsi]','addsd xmm0,xmm1','cvtsi2ss','comiss','ja .exit','syscall','mov rbx,rdi','mov rbp,rsp','sub rsp,0x20','mov [rip+0x2f],eax','ldr x0,[x1]','str x2,[x3]','bl helper','b.eq .L9','cbnz w4,.L2','adrp x8,pg','add x8,x8,#lo','ret','stp x29,x30','ldp x29,x30','mov w0,#42'];
+var N = 56;
+var PROG = [];
+(function(){var r=mulberry32(1234);for(var i=0;i<N;i++){PROG.push({mn:MNEM[Math.floor(r()*MNEM.length)],hx:hexByte(Math.floor(r()*256))+' '+hexByte(Math.floor(r()*256))+' '+hexByte(Math.floor(r()*256))});}})();
+
+/* ---------- hero wall ---------- */
+(function(){
+  var rows=5, cols=9, sw=94, sh=42, gap=6, W=cols*(sw+gap), H=rows*(sh+gap);
+  var svg='<svg viewBox="-6 -6 '+(W+12)+' '+(H+40)+'" role="img" aria-label="A masonry wall of code stones — one stone lifted, re-fitted around its joints">';
+  var r=mulberry32(7);
+  for(var row=0;row<rows;row++){
+    var off=(row%2)?-(sw/2+gap/2):0;
+    for(var c=0;c<cols+1;c++){
+      var x=off+c*(sw+gap), y=row*(sh+gap);
+      var col=PAL[Math.floor(r()*PAL.length)];
+      var light=0.82+r()*0.18;
+      var special=(row===1&&c===6);
+      var cls=special?' shimmer':'';
+      var op=special?1:(0.55+r()*0.4).toFixed(2);
+      svg+='<g class="'+cls.trim()+'" style="animation-delay:'+((row*cols+c)*0.37%3).toFixed(2)+'s">';
+      svg+='<rect x="'+x+'" y="'+y+'" width="'+sw+'" height="'+sh+'" rx="3" fill="'+col+'" opacity="'+op+'"/>';
+      svg+='<rect x="'+x+'" y="'+y+'" width="'+sw+'" height="2.5" rx="1" fill="#ffffff" opacity="0.14"/>';
+      if(special){
+        svg+='<rect x="'+x+'" y="'+(y-16)+'" width="'+sw+'" height="'+sh+'" rx="3" fill="'+col+'" stroke="#e3a455" stroke-width="1.5"/>';
+        svg+='<rect x="'+x+'" y="'+(y-16)+'" width="'+sw+'" height="2.5" rx="1" fill="#fff" opacity="0.2"/>';
+        svg+='<path d="M '+(x+sw/2)+' '+(y+sh/2)+' Q '+(x+sw/2+30)+' '+(y-30)+' '+(x+sw/2)+' '+(y-16+sh/2)+'" fill="none" stroke="#e3a455" stroke-width="1.6" stroke-dasharray="4 4" opacity="0.9"/>';
+      }
+      svg+='</g>';
+    }
+  }
+  svg+='</svg>';
+  document.getElementById('herowall').innerHTML=svg;
+})();
+
+/* ---------- playground state ---------- */
+var st = {seed:42, shuffle:true, minC:4, maxC:8, transfer:'rand', data:true, enc:false};
+var wallEl=document.getElementById('wall'), drowEl=document.getElementById('drow'),
+    arcsvg=document.getElementById('arcsvg'), ptsvg=document.getElementById('ptsvg'),
+    inner=document.getElementById('canvasInner');
+var curLayout=null;
+
+function prngSeed(salt){return mulberry32((st.seed*2654435761 + salt*40503)>>>0);}
+
+function chunkify(){
+  var r=prngSeed(1), chunks=[], i=0;
+  while(i<N){
+    var lo=Math.min(st.minC, N-i), hi=Math.min(st.maxC, N-i);
+    if(hi<lo)hi=lo;
+    var size=lo+Math.floor(r()*(hi-lo+1));
+    chunks.push(PROG.slice(i,i+size));
+    i+=size;
+  }
+  return chunks;
+}
+function shuffled(order,r){
+  for(var i=order.length-1;i>0;i--){var j=Math.floor(r()*(i+1));var t=order[i];order[i]=order[j];order[j]=t;}
+  return order;
+}
+function transferStyle(r){
+  if(st.transfer!=='rand')return st.transfer;
+  return r()<0.3 ? 'indirect_jmp' : (st.transfer==='rand' ? 'push_ret' : st.transfer);
+  /* randomized mix: 30% indirect (the --indirect-ratio default), else the fixed strategy (push_ret default) — call_ret excluded from the mix, as in the engine */
+}
+
+function render(animate){
+  var chunks=chunkify();
+  var order=chunks.map(function(_,i){return i;});
+  if(st.shuffle) shuffled(order, prngSeed(2));
+  var rT=prngSeed(3);
+  var transfers=order.map(function(){return transferStyle(rT);});
+  /* two cross-chunk branches for realism */
+  var cross=[];
+  if(order.length>3){
+    var rC=prngSeed(4);
+    for(var k=0;k<2;k++){
+      var a=Math.floor(rC()*order.length), b=Math.floor(rC()*order.length);
+      if(a!==b) cross.push({from:a,to:b,style:transferStyle(rC)});
+    }
+  }
+  curLayout={chunks:chunks,order:order,transfers:transfers,cross:cross};
+
+  /* FLIP: capture old rects */
+  var oldRects={};
+  if(animate&&!reduced){
+    Array.prototype.forEach.call(wallEl.children,function(el){oldRects[el.dataset.cid]=el.getBoundingClientRect();});
+  }
+
+  wallEl.innerHTML='';
+  order.forEach(function(ci,pos){
+    if(pos>0){var j=document.createElement('div');j.className='joint';wallEl.appendChild(j);}
+    var col=PAL[ci%PAL.length];
+    var el=document.createElement('div');
+    el.className='chunk'; el.dataset.cid=ci;
+    el.style.borderColor=col;
+    el.style.boxShadow='0 2px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08)';
+    var head=document.createElement('div');
+    head.className='chead'; head.style.background=col;
+    head.innerHTML='<span>C'+ci+'</span><span>'+chunks[ci].length+' instr</span>';
+    el.appendChild(head);
+    var rows=document.createElement('div');rows.className='rows';
+    chunks[ci].forEach(function(ins){
+      var d=document.createElement('div');d.className='instr';
+      d.innerHTML='<span class="mn">'+ins.mn+'</span><span class="hx">'+ins.hx+'</span>';
+      rows.appendChild(d);
+    });
+    el.appendChild(rows);
+    wallEl.appendChild(el);
+  });
+
+  /* FLIP: animate from old positions */
+  if(animate&&!reduced){
+    Array.prototype.forEach.call(wallEl.children,function(el){
+      if(!el.dataset.cid)return;
+      var o=oldRects[el.dataset.cid]; if(!o)return;
+      var n=el.getBoundingClientRect();
+      var dx=o.left-n.left, dy=o.top-n.top;
+      if(dx||dy){
+        el.style.transform='translate('+dx+'px,'+dy+'px)';
+        el.style.transition='none';
+        requestAnimationFrame(function(){requestAnimationFrame(function(){
+          el.style.transition='';el.style.transform='';
+        });});
+        (function(e2){setTimeout(function(){e2.style.transition='';e2.style.transform='';},600);})(el);
+      }
+    });
+  }
+
+  /* data lane */
+  var DATA=[{t:'.rodata "hello\\0"',s:1},{t:'fmt string',s:1},{t:'vtable ptr',s:0},{t:'const 42',s:1},{t:'jump table',s:0},{t:'errno map',s:1},{t:'.data array',s:0},{t:'string pool',s:1}];
+  var dOrder=DATA.map(function(_,i){return i;});
+  if(st.data) shuffled(dOrder, prngSeed(5));
+  drowEl.innerHTML='';
+  dOrder.forEach(function(di){
+    var b=document.createElement('div');
+    b.className='dblock'+(st.enc?' enc':'');
+    b.dataset.did=di;
+    b.innerHTML=(st.enc?'<span class="dk">enc</span>':'')+DATA[di].t;
+    drowEl.appendChild(b);
+  });
+  document.getElementById('encNote').style.display=st.enc?'':'none';
+
+  /* stats */
+  var sizes=order.map(function(ci){return chunks[ci].length;});
+  var avg=(sizes.reduce(function(a,b){return a+b;},0)/sizes.length).toFixed(1);
+  var disp=0; order.forEach(function(ci,pos){disp+=Math.abs(pos-ci);});
+  var tCount={direct_jmp:0,indirect_jmp:0,push_ret:0};
+  for(var ti=0;ti<order.length-1;ti++){tCount[transfers[ti]]++;}
+  cross.forEach(function(c){tCount[c.style]++;});
+  var baseBytes=N*4; /* 4 B per instruction, x86-flavored */
+  var jointBytes=order.length*5;
+  var transBytes=tCount.direct_jmp*5+tCount.indirect_jmp*7+tCount.push_ret*4;
+  var growPct=Math.round((jointBytes+transBytes)/baseBytes*100);
+  document.getElementById('stChunks').textContent=order.length;
+  document.getElementById('stAvg').innerHTML=avg+' <small>instr</small>';
+  document.getElementById('stTransfers').innerHTML=(order.length-1+cross.length)+' <small>· j'+tCount.direct_jmp+' i'+tCount.indirect_jmp+' p'+tCount.push_ret+'</small>';
+  document.getElementById('stDisp').innerHTML=disp+' <small>chunk slots</small>';
+  document.getElementById('stGrow').innerHTML='+'+growPct+'<small>% · joints + transfer stubs</small>';
+
+  /* wall id */
+  var sig=st.seed+'|'+sizes.join(',')+'|'+order.join(',')+'|'+transfers.join(',')+'|'+dOrder.join(',')+'|'+(st.enc?1:0)+'|'+(st.data?1:0);
+  document.getElementById('wallId').textContent='#'+fnv(sig);
+  document.getElementById('wallIdNote').textContent = st.shuffle
+    ? 'same seed + same options ⇒ same wall — byte-identical output, proven by 132 pinned references across three baseline lanes'
+    : 'shuffle off: chunks keep their original order — the flag-isolation baseline (what the seed-42 vs no-shuffle diff measures)';
+
+  /* draw synchronously — offset-based measurement forces layout on demand, so
+     arcs land on final positions even mid-FLIP; a hidden tab throttles rAF and
+     must not leave the canvas empty. The rAF pass refines after FLIP settles. */
+  drawArcs();drawPointers();
+  requestAnimationFrame(function(){drawArcs();drawPointers();});
+}
+
+function drawArcs(){
+  if(!curLayout)return;
+  var cr=inner.getBoundingClientRect();
+  arcsvg.setAttribute('width',inner.scrollWidth);
+  arcsvg.setAttribute('height',inner.scrollHeight);
+  arcsvg.setAttribute('viewBox','0 0 '+inner.scrollWidth+' '+inner.scrollHeight);
+  var paths='';
+  var defs='<defs>'+
+    '<marker id="ah-o" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#e3a455"/></marker>'+
+    '<marker id="ah-b" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#7fa6d4"/></marker>'+
+    '<marker id="ah-g" markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto"><path d="M0,0 L7,3.5 L0,7 z" fill="#93b573"/></marker>'+
+    '</defs>';
+  function centerOf(el){var t=el.offsetTop,h=el.offsetHeight;return {x:el.offsetLeft+el.offsetWidth/2, y:t+h/2, top:t, bot:t+h};}
+  var els={};
+  Array.prototype.forEach.call(wallEl.children,function(el){if(el.dataset.cid)els[el.dataset.cid]=el;});
+  function arc(a,b,style,i){
+    var p1=centerOf(els[a]), p2=centerOf(b===undefined?els[order_of(i)]:els[b]);
+    var dist=Math.abs(p2.x-p1.x)+Math.abs(p2.y-p1.y);
+    var arch=Math.min(90,Math.max(26,dist*0.22));
+    var x1=p1.x,y1=p1.top-2,x2=p2.x,y2=p2.top-2;
+    var mx=(x1+x2)/2, my=Math.min(y1,y2)-arch;
+    var col=style==='direct_jmp'?'#e3a455':(style==='indirect_jmp'?'#7fa6d4':'#93b573');
+    var mk=style==='direct_jmp'?'ah-o':(style==='indirect_jmp'?'ah-b':'ah-g');
+    var dash=style==='indirect_jmp'?' stroke-dasharray="5 4"':'';
+    paths+='<path d="M '+x1+' '+y1+' Q '+mx+' '+my+' '+x2+' '+y2+'" fill="none" stroke="'+col+'" stroke-width="1.8"'+dash+' marker-end="url(#'+mk+')" opacity="0.85"/>';
+    if(style==='push_ret'){
+      paths+='<path d="M '+(x1+3)+' '+(y1+3)+' Q '+(mx+3)+' '+(my+3)+' '+(x2+3)+' '+(y2+3)+'" fill="none" stroke="#93b573" stroke-width="1" opacity="0.5"/>';
+    }
+    if(style==='indirect_jmp'){
+      paths+='<circle cx="'+mx+'" cy="'+((y1+y2)/2-my*0.4)+'" r="2.6" fill="#7fa6d4" opacity="0.9"/>';
+    }
+  }
+  var order=curLayout.order;
+  function order_of(i){return order[i];}
+  for(var i=0;i<order.length-1;i++){
+    arc(order[i],order[i+1],curLayout.transfers[i],i);
+  }
+  curLayout.cross.forEach(function(c,idx){
+    var a=els[order[c.from]], b=els[order[c.to]];
+    if(a&&b){
+      var p1=centerOf(a),p2=centerOf(b);
+      var arch=Math.min(120,Math.max(40,Math.abs(p2.x-p1.x)*0.3));
+      var x1=p1.x,y1=p1.bot+2,x2=p2.x,y2=p2.bot+2;
+      var col=c.style==='direct_jmp'?'#e3a455':(c.style==='indirect_jmp'?'#7fa6d4':'#93b573');
+      var mk=c.style==='direct_jmp'?'ah-o':(c.style==='indirect_jmp'?'ah-b':'ah-g');
+      paths+='<path d="M '+x1+' '+y1+' Q '+((x1+x2)/2)+' '+(Math.max(y1,y2)+arch)+' '+x2+' '+y2+'" fill="none" stroke="'+col+'" stroke-width="1.4" stroke-dasharray="2 4" marker-end="url(#'+mk+')" opacity="0.6"/>';
+    }
+  });
+  arcsvg.innerHTML=defs+paths;
+}
+
+function drawPointers(){
+  var cr=inner.getBoundingClientRect();
+  ptsvg.setAttribute('width',inner.scrollWidth);
+  ptsvg.setAttribute('height',inner.scrollHeight);
+  ptsvg.setAttribute('viewBox','0 0 '+inner.scrollWidth+' '+inner.scrollHeight);
+  var lines='';
+  var codeEls=wallEl.querySelectorAll('.chunk');
+  var picks=[2, Math.floor(codeEls.length/2), codeEls.length-3];
+  var dataEls=drowEl.querySelectorAll('.dblock');
+  var didx=[0,2,4];
+  picks.forEach(function(pi,k){
+    var ce=codeEls[pi], de=dataEls[didx[k%3]];
+    if(!ce||!de)return;
+    var x1=ce.offsetLeft+ce.offsetWidth/2, y1=ce.offsetTop+ce.offsetHeight;
+    var x2=de.offsetLeft+de.offsetWidth/2, y2=de.offsetTop;
+    lines+='<path d="M '+x1+' '+y1+' C '+x1+' '+(y1+30)+', '+x2+' '+(y2-30)+', '+x2+' '+y2+'" fill="none" stroke="#7fa6d4" stroke-width="1.2" opacity="0.55"/>';
+    lines+='<circle cx="'+x1+'" cy="'+y1+'" r="2.4" fill="#7fa6d4" opacity="0.8"/>';
+    lines+='<circle cx="'+x2+'" cy="'+y2+'" r="2.4" fill="#7fa6d4" opacity="0.8"/>';
+  });
+  ptsvg.innerHTML=lines;
+}
+
+/* ---------- controls ---------- */
+function readControls(){
+  st.seed=Math.max(0,parseInt(document.getElementById('seed').value,10)||0);
+  st.shuffle=document.getElementById('shuffle').checked;
+  st.minC=parseInt(document.getElementById('minc').value,10);
+  st.maxC=Math.max(st.minC,parseInt(document.getElementById('maxc').value,10));
+  st.transfer=document.getElementById('transfer').value;
+  st.data=document.getElementById('datashuffle').checked;
+  st.enc=document.getElementById('encrypt').checked;
+}
+['seed','minc','maxc','transfer','shuffle','datashuffle','encrypt'].forEach(function(id){
+  var el=document.getElementById(id);
+  el.addEventListener('input',function(){readControls();render(true);});
+  el.addEventListener('change',function(){readControls();render(true);});
+});
+document.getElementById('newseed').addEventListener('click',function(){
+  document.getElementById('seed').value=Math.floor(Math.random()*99999);
+  readControls();render(true);
+});
+document.getElementById('recut').addEventListener('click',function(){
+  readControls();render(true);
+  var n=document.getElementById('wallIdNote');
+  n.textContent='re-cut with seed '+st.seed+' — same settings, same wall id (this is the byte-identity contract, visually)';
+});
+window.addEventListener('resize',function(){if(curLayout){drawArcs();drawPointers();}});
+
+readControls();render(false);
+
+/* ---------- scroll reveal + scrollspy ---------- */
+if('IntersectionObserver' in window && !reduced){
+  var ro=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');ro.unobserve(e.target);}});},{threshold:0.12});
+  document.querySelectorAll('.reveal').forEach(function(el){ro.observe(el);});
+  var links={};
+  document.querySelectorAll('.navlinks a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a;});
+  var so=new IntersectionObserver(function(es){es.forEach(function(e){
+    var a=links[e.target.id]; if(!a)return;
+    if(e.isIntersecting){Object.keys(links).forEach(function(k){links[k].classList.remove('active');});a.classList.add('active');}
+  });},{rootMargin:'-45% 0px -50% 0px'});
+  ['playground','how','runs','flags','embed'].forEach(function(id){var s=document.getElementById(id);if(s)so.observe(s);});
+}else{
+  document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in');});
+}
+})();
+</script>
+</body>
+</html>
