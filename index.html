@@ -308,7 +308,7 @@ footer .mono{font-size:12px}
     <div class="phase"><div class="pn">PHASE 2</div><h3>shuffle_data</h3><p>In-section objects permuted (default-on), map recorded, .text references re-pointed.</p></div>
     <div class="phase"><div class="pn">PHASE 3</div><h3>analyze_boundaries</h3><p>Safe split points from DWARF / linker map / symbols — or size-based fallback.</p></div>
     <div class="phase"><div class="pn">PHASE 4</div><h3>chunk</h3><p>Seeded safe-boundary splits into random-length chunks; order reordered under --shuffle.</p></div>
-    <div class="phase loop"><div class="pn">PHASE 5</div><h3>fixpoint_fixups</h3><p>Restore, re-map, re-point until the layout is stable — 10 iterations per run, live-retry safety net.</p><div class="loopnote">↻ loop until stable</div></div>
+    <div class="phase loop"><div class="pn">PHASE 5</div><h3>fixpoint_fixups</h3><p>Restore, re-map, re-point until the layout is stable — 40 iterations per run, live-retry safety net.</p><div class="loopnote">↻ loop until stable</div></div>
     <div class="phase"><div class="pn">PHASE 6</div><h3>transfers + write</h3><p>Chunk-exit transfers spliced in, references rewritten, marker note emitted, bytes written.</p></div>
   </div>
 
@@ -402,10 +402,11 @@ Writing output...
   </div>
 
   <div class="trust reveal">
-    <span class="t"><b>56</b> ctest gates</span>
+    <span class="t"><b>70</b> ctest gates</span>
     <span class="t"><b>132</b> pinned byte-identity refs (legacy + ds + merged, 44 each)</span>
     <span class="t"><b>11</b> popbins executed natively on x86-64 + aarch64 (the anti-masking arch-gate)</span>
     <span class="t">busybox protect: <b>3.24 s</b> end-to-end, RPi5-class host (median of 3)</span>
+    <span class="t">many-small-chunks protect (31,168 chunks, x86-64): <b>6.7 s</b> — 45× under the 300 s cap, output byte-identical (recorded 2026-12-18)</span>
     <span class="t">PE read+write live · byte-identical round-trip</span>
   </div>
 </section>
@@ -420,7 +421,7 @@ Writing output...
     <tr><td class="f">--seed &lt;n&gt;</td><td class="d">0 → 42</td><td class="desc">Keys every RNG source: chunk boundaries, data-shuffle, reorder, transfers. <b>Fully deterministic per seed.</b></td><td class="d">recorded</td></tr>
     <tr><td class="f">--shuffle</td><td class="d">off</td><td class="desc">Full chunk-order randomization — all chunks move, including the entry chunk.</td><td class="d">—</td></tr>
     <tr><td class="f">--min-chunk / --max-chunk</td><td class="d">16 / 256</td><td class="desc">Chunk bounds in <b>instruction counts</b> — the same value means the same thing on every architecture.</td><td class="d">—</td></tr>
-    <tr><td class="f">--layout preserved|merged</td><td class="d">preserved</td><td class="desc">Merged = one RWE PT_LOAD covering text..bss with per-source section headers; data sections chunked alongside code(opt-in).</td><td class="d">0x20 merged</td></tr>
+    <tr><td class="f">--layout preserved|merged</td><td class="d">preserved</td><td class="desc">Merged = one RWE PT_LOAD covering text..bss with per-source section headers; data sections chunked alongside code (opt-in).</td><td class="d">0x20 merged</td></tr>
     <tr><td class="f">--force</td><td class="d">off</td><td class="desc">Re-chunk an already-protected binary (aarch64 / merged outputs refuse without it, exit 3).</td><td class="d">—</td></tr>
     <tr><td class="f">--dwarf / --map &lt;file&gt;</td><td class="d">off</td><td class="desc">Function boundaries from DWARF or linker map; size-based fallback when absent.</td><td class="d">—</td></tr>
   </table>
@@ -441,7 +442,9 @@ Writing output...
     <tr><td class="f">--data-shuffle</td><td class="d">ON</td><td class="desc">In-section permutation of .data / .data.rel.ro / .rodata objects with .text references re-pointed; size-neutral.</td><td class="d">0x4</td></tr>
     <tr><td class="f">--no-data-shuffle</td><td class="d">—</td><td class="desc">Opt out to the legacy lane — byte-identity gated by the pinned phase-0 refs.</td><td class="d">—</td></tr>
     <tr><td class="f">--encrypt-data</td><td class="d">ON</td><td class="desc">Data regions encrypted in place (splitmix64-family keystream, table v1); a self-decrypting stub restores them at runtime under an mprotect W^X window. Composes exactly with data-shuffle. Opt out: --no-encrypt-data.</td><td class="d">0x40</td></tr>
-    <tr><td class="f">--no-data / --no-rodata</td><td class="d">—</td><td class="desc"><span class="stub">STUB</span> declared parity flags — pipeline chunks .text today; the data chunker is unit-tested and pending wiring.</td><td class="d">—</td></tr>
+    <tr><td class="f">--enc-scope / --no-enc-scope</td><td class="d">OFF (opt-in)</td><td class="desc">Chunk-scoped data encryption (ENCSCOPE): the classifier + scoped emission (table v2) + chunk-exit transfer hooks are live; the runtime windowing legs land in the next increment. Composes with data-shuffle.</td><td class="d">—</td></tr>
+    <tr><td class="f">--coverage-report &lt;path&gt;</td><td class="d">—</td><td class="desc">Writes the enc-scope classification coverage report (JSON + .tsv sidecars) after a successful protect; implies --enc-scope.</td><td class="d">—</td></tr>
+    <tr><td class="f">--no-data / --no-rodata</td><td class="d">—</td><td class="desc"><span class="stub">STUB</span> declared parity flags — whole-section DataChunker is a test/fixture component, not a pipeline phase (wired in only for the opt-in merged-layout lane).</td><td class="d">—</td></tr>
   </table>
 </section>
 
@@ -507,7 +510,7 @@ st = lib.<span class="fn">chunker_protect</span>(ctypes.byref(opts), <span class
     </div>
     <div class="mono">
       <a href="https://github.com/ashlar-oss/Ashlar">github.com/ashlar-oss/Ashlar</a><br>
-      <span style="color:var(--faint)">page generated 2026-12-13 · all figures from recorded engine runs</span>
+      <span style="color:var(--faint)">page generated 2026-12-18 · all figures from recorded engine runs</span>
     </div>
   </div>
 </footer>
